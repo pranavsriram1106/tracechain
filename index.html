@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TraceChain</title>
+<style>
+  :root {
+    --bg: #0d0f12; --panel: #161a20; --line: #2b323c;
+    --fg: #e6e8eb; --muted: #9aa4b2; --accent: #5ab0ff;
+    --ok: #4cd08a; --bad: #ff6b6b;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg);
+         font: 15px/1.5 -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 20px 16px 60px; }
+  h1 { font-size: 24px; margin: 0 0 4px; color: var(--accent); }
+  h2 { font-size: 17px; margin: 0 0 10px; }
+  p.sub { color: var(--muted); margin: 0 0 18px; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+            padding: 16px; margin-bottom: 14px; }
+  label { display: block; color: var(--muted); font-size: 13px; margin: 8px 0 4px; }
+  input { width: 100%; padding: 10px; border-radius: 8px; border: 1px solid var(--line);
+          background: var(--bg); color: var(--fg); font-size: 15px; }
+  input:focus { outline: 2px solid var(--accent); outline-offset: 0; }
+  button { margin-top: 10px; padding: 10px 16px; border: 0; border-radius: 8px;
+           background: var(--accent); color: #04121f; font-weight: 600; font-size: 15px; cursor: pointer; }
+  button.secondary { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .mono { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12.5px; word-break: break-all; }
+  .status { margin-top: 10px; min-height: 20px; font-size: 14px; }
+  .status.ok { color: var(--ok); } .status.bad { color: var(--bad); } .status.info { color: var(--muted); }
+  .kv { display: grid; grid-template-columns: 130px 1fr; gap: 6px 12px; margin-top: 10px; }
+  .kv div:nth-child(odd) { color: var(--muted); }
+  .timeline { list-style: none; padding: 0; margin: 12px 0 0; border-left: 2px solid var(--line); }
+  .timeline li { margin: 0 0 12px 14px; padding-left: 8px; position: relative; }
+  .timeline li::before { content: ""; position: absolute; left: -23px; top: 6px; width: 10px; height: 10px;
+                         border-radius: 50%; background: var(--accent); }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: 99px; font-size: 12px;
+           border: 1px solid var(--line); color: var(--muted); }
+  .badge.on { color: var(--ok); border-color: var(--ok); }
+  #qr { margin-top: 12px; background: #fff; padding: 10px; display: inline-block; border-radius: 8px; }
+  #qr:empty { display: none; }
+  .note { color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>TraceChain</h1>
+  <p class="sub">Blockchain-based product authenticity and supply chain tracker (Sepolia testnet).</p>
+
+  <section id="setup">
+    <h2>1. Connect</h2>
+    <label for="addr">Contract address (from your deployment)</label>
+    <input id="addr" placeholder="0x..." autocomplete="off" spellcheck="false">
+    <div class="row">
+      <button id="btnConnect">Connect MetaMask</button>
+      <span id="who" class="mono"></span>
+      <span id="roleBadge" class="badge"></span>
+    </div>
+    <div id="connStatus" class="status info">Verification works without a wallet. A wallet is only needed to register or transfer.</div>
+  </section>
+
+  <section id="verifySec">
+    <h2>2. Verify a product (anyone)</h2>
+    <label for="vid">Product ID</label>
+    <input id="vid" inputmode="numeric" placeholder="e.g. 1001">
+    <button id="btnVerify">Verify</button>
+    <div id="vStatus" class="status"></div>
+    <div id="vResult"></div>
+    <div id="qr"></div>
+    <div id="qrNote" class="note"></div>
+  </section>
+
+  <section>
+    <h2>3. Register a product (approved manufacturers)</h2>
+    <label for="rid">New product ID</label>
+    <input id="rid" inputmode="numeric" placeholder="e.g. 1001">
+    <button id="btnRegister" disabled>Register product</button>
+    <div id="rStatus" class="status"></div>
+  </section>
+
+  <section>
+    <h2>4. Transfer a product (current owner)</h2>
+    <label for="tid">Product ID</label>
+    <input id="tid" inputmode="numeric" placeholder="e.g. 1001">
+    <label for="tto">New owner address</label>
+    <input id="tto" placeholder="0x..." autocomplete="off" spellcheck="false">
+    <button id="btnTransfer" disabled>Transfer product</button>
+    <div id="tStatus" class="status"></div>
+  </section>
+
+  <section>
+    <h2>5. Approve a manufacturer (admin only)</h2>
+    <label for="mad">Manufacturer address</label>
+    <input id="mad" placeholder="0x..." autocomplete="off" spellcheck="false">
+    <button id="btnApprove" disabled>Approve manufacturer</button>
+    <div id="aStatus" class="status"></div>
+  </section>
+
+  <p class="note">The blockchain proves the record has not been altered. It cannot prove that the physical item matches the record.</p>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/ethers@6.13.4/dist/ethers.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+<script>
+"use strict";
+
+// Optional: paste your deployed address here to skip typing it each time.
+const DEFAULT_CONTRACT_ADDRESS = "0x75E9fA6CC55f9fA38a536886270C1f96E0E28f07";
+
+const SEPOLIA_CHAIN_ID = 11155111n;
+const SEPOLIA_CHAIN_HEX = "0xaa36a7";
+const PUBLIC_RPC = "https://ethereum-sepolia-rpc.publicnode.com";
+
+const ABI = [
+  "function admin() view returns (address)",
+  "function approvedManufacturers(address) view returns (bool)",
+  "function approveManufacturer(address m)",
+  "function registerProduct(uint256 id)",
+  "function transferProduct(uint256 id, address newOwner)",
+  "function getProduct(uint256 id) view returns (address manufacturer, address currentOwner, uint256 createdAt, uint256 handoffCount)",
+  "function getHistory(uint256 id) view returns (tuple(address from, address to, uint256 timestamp)[])"
+];
+
+const $ = (id) => document.getElementById(id);
+let signer = null;
+let account = null;
+
+function setStatus(id, text, kind) {
+  const el = $(id);
+  el.textContent = text;
+  el.className = "status " + (kind || "info");
+}
+
+function readError(err) {
+  if (err && err.code === "ACTION_REJECTED") return "You rejected the request in MetaMask.";
+  if (err && err.reason) return err.reason;
+  if (err && err.info && err.info.error && err.info.error.message) return err.info.error.message;
+  if (err && err.shortMessage) return err.shortMessage;
+  return (err && err.message) ? err.message : String(err);
+}
+
+function getAddress() {
+  const raw = $("addr").value.trim() || DEFAULT_CONTRACT_ADDRESS;
+  if (!ethers.isAddress(raw)) throw new Error("Enter a valid contract address first.");
+  try { localStorage.setItem("tracechain_addr", raw); } catch (e) { /* storage may be blocked */ }
+  return raw;
+}
+
+function parseId(value) {
+  const v = String(value).trim();
+  if (!/^\d+$/.test(v)) throw new Error("Product ID must be a whole number.");
+  return BigInt(v);
+}
+
+function readContract() {
+  // Reads always go to Sepolia through a public RPC, so verification works for anyone,
+  // with or without a wallet, and never reads the wrong network by accident.
+  const provider = new ethers.JsonRpcProvider(PUBLIC_RPC, Number(SEPOLIA_CHAIN_ID), { staticNetwork: true });
+  return new ethers.Contract(getAddress(), ABI, provider);
+}
+
+function writeContract() {
+  if (!signer) throw new Error("Connect MetaMask first.");
+  return new ethers.Contract(getAddress(), ABI, signer);
+}
+
+function fmtTime(ts) {
+  return new Date(Number(ts) * 1000).toLocaleString();
+}
+
+function short(a) { return a.slice(0, 6) + "..." + a.slice(-4); }
+
+function addRow(grid, key, value, mono) {
+  const k = document.createElement("div"); k.textContent = key;
+  const v = document.createElement("div"); v.textContent = value;
+  if (mono) v.className = "mono";
+  grid.appendChild(k); grid.appendChild(v);
+}
+
+async function ensureSepolia() {
+  const chainId = await window.ethereum.request({ method: "eth_chainId" });
+  if (BigInt(chainId) === SEPOLIA_CHAIN_ID) return;
+  try {
+    await window.ethereum.request({ method: "wallet_switchEthereumChain", params: [{ chainId: SEPOLIA_CHAIN_HEX }] });
+  } catch (e) {
+    if (e && e.code === 4902) {
+      await window.ethereum.request({
+        method: "wallet_addEthereumChain",
+        params: [{ chainId: SEPOLIA_CHAIN_HEX, chainName: "Sepolia",
+                   nativeCurrency: { name: "Sepolia ETH", symbol: "ETH", decimals: 18 },
+                   rpcUrls: [PUBLIC_RPC], blockExplorerUrls: ["https://sepolia.etherscan.io"] }]
+      });
+    } else { throw e; }
+  }
+}
+
+async function connect() {
+  try {
+    if (!window.ethereum) throw new Error("MetaMask not found. Use Chrome, Brave or Firefox with the MetaMask extension (Safari is not supported).");
+    await window.ethereum.request({ method: "eth_requestAccounts" });
+    await ensureSepolia();
+    const provider = new ethers.BrowserProvider(window.ethereum);
+    signer = await provider.getSigner();
+    account = await signer.getAddress();
+    $("who").textContent = short(account);
+    ["btnRegister", "btnTransfer", "btnApprove"].forEach((id) => { $(id).disabled = false; });
+    setStatus("connStatus", "Connected to Sepolia.", "ok");
+    await showRole();
+  } catch (err) {
+    setStatus("connStatus", readError(err), "bad");
+  }
+}
+
+async function showRole() {
+  const badge = $("roleBadge");
+  badge.className = "badge"; badge.textContent = "";
+  try {
+    const c = readContract();
+    const [adm, isMaker] = await Promise.all([c.admin(), c.approvedManufacturers(account)]);
+    if (adm.toLowerCase() === account.toLowerCase()) { badge.textContent = "admin"; badge.className = "badge on"; }
+    else if (isMaker) { badge.textContent = "approved manufacturer"; badge.className = "badge on"; }
+    else { badge.textContent = "no special role"; }
+  } catch (e) { /* contract address may not be set yet */ }
+}
+
+async function verify(idOverride) {
+  const out = $("vResult");
+  out.replaceChildren();
+  $("qr").replaceChildren();
+  $("qrNote").textContent = "";
+  try {
+    const id = parseId(idOverride !== undefined ? idOverride : $("vid").value);
+    setStatus("vStatus", "Checking the blockchain...", "info");
+    const c = readContract();
+    const p = await c.getProduct(id);
+    const history = await c.getHistory(id);
+
+    setStatus("vStatus", "Verified: this product is registered on the blockchain.", "ok");
+
+    const grid = document.createElement("div"); grid.className = "kv";
+    addRow(grid, "Product ID", id.toString());
+    addRow(grid, "Manufacturer", p[0], true);
+    addRow(grid, "Current owner", p[1], true);
+    addRow(grid, "Registered", fmtTime(p[2]));
+    addRow(grid, "Handoffs", p[3].toString());
+    out.appendChild(grid);
+
+    const h = document.createElement("h2"); h.style.marginTop = "16px"; h.textContent = "Chain of custody";
+    out.appendChild(h);
+    const list = document.createElement("ul"); list.className = "timeline";
+    const first = document.createElement("li");
+    first.textContent = "Registered by manufacturer " + short(p[0]) + " on " + fmtTime(p[2]);
+    list.appendChild(first);
+    history.forEach((e) => {
+      const li = document.createElement("li");
+      li.textContent = short(e[0]) + " handed to " + short(e[1]) + " on " + fmtTime(e[2]);
+      list.appendChild(li);
+    });
+    out.appendChild(list);
+
+    const url = location.origin !== "null" && location.protocol !== "file:"
+      ? location.origin + location.pathname + "?id=" + id.toString() + "&addr=" + getAddress()
+      : "TRACECHAIN:" + getAddress() + ":" + id.toString();
+    new QRCode($("qr"), { text: url, width: 180, height: 180 });
+    $("qrNote").textContent = "Print this QR on the packaging. Scanning it opens this page and verifies the product.";
+  } catch (err) {
+    const msg = readError(err);
+    if (/Product not found/i.test(msg)) setStatus("vStatus", "NOT FOUND: this product ID is not registered. Treat it as suspicious.", "bad");
+    else setStatus("vStatus", msg, "bad");
+  }
+}
+
+async function sendTx(statusId, makeTx, okText) {
+  try {
+    const tx = await makeTx();
+    setStatus(statusId, "Transaction sent. Waiting for confirmation...", "info");
+    await tx.wait();
+    setStatus(statusId, okText + " (tx " + short(tx.hash) + ")", "ok");
+    return true;
+  } catch (err) {
+    setStatus(statusId, readError(err), "bad");
+    return false;
+  }
+}
+
+$("btnConnect").addEventListener("click", connect);
+$("btnVerify").addEventListener("click", () => verify());
+$("btnRegister").addEventListener("click", async () => {
+  try {
+    const id = parseId($("rid").value);
+    await sendTx("rStatus", () => writeContract().registerProduct(id), "Product " + id + " registered");
+  } catch (err) { setStatus("rStatus", readError(err), "bad"); }
+});
+$("btnTransfer").addEventListener("click", async () => {
+  try {
+    const id = parseId($("tid").value);
+    const to = $("tto").value.trim();
+    if (!ethers.isAddress(to)) throw new Error("Enter a valid new owner address.");
+    await sendTx("tStatus", () => writeContract().transferProduct(id, to), "Product " + id + " transferred");
+  } catch (err) { setStatus("tStatus", readError(err), "bad"); }
+});
+$("btnApprove").addEventListener("click", async () => {
+  try {
+    const m = $("mad").value.trim();
+    if (!ethers.isAddress(m)) throw new Error("Enter a valid manufacturer address.");
+    const ok = await sendTx("aStatus", () => writeContract().approveManufacturer(m), "Manufacturer approved");
+    if (ok) await showRole();
+  } catch (err) { setStatus("aStatus", readError(err), "bad"); }
+});
+
+// Restore saved address, then handle links opened from a QR code (?id=1001&addr=0x...).
+(function init() {
+  const params = new URLSearchParams(location.search);
+  let saved = "";
+  try { saved = localStorage.getItem("tracechain_addr") || ""; } catch (e) { /* ignore */ }
+  const fromUrl = params.get("addr");
+  $("addr").value = (fromUrl && ethers.isAddress(fromUrl)) ? fromUrl : (saved || DEFAULT_CONTRACT_ADDRESS);
+  const id = params.get("id");
+  if (id && /^\d+$/.test(id)) { $("vid").value = id; verify(id); }
+  if (window.ethereum) {
+    window.ethereum.on && window.ethereum.on("accountsChanged", () => location.reload());
+    window.ethereum.on && window.ethereum.on("chainChanged", () => location.reload());
+  }
+})();
+</script>
+</body>
+</html>

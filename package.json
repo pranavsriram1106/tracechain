@@ -1,0 +1,18 @@
+{
+  "name": "tracechain",
+  "version": "1.0.0",
+  "description": "Blockchain-based supply chain and product authenticity tracker",
+  "scripts": {
+    "compile": "hardhat compile",
+    "test": "hardhat test",
+    "deploy:local": "hardhat run scripts/deploy.js",
+    "deploy:sepolia": "hardhat run scripts/deploy.js --network sepolia",
+    "serve": "python3 -m http.server 8080 --directory frontend"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "@nomicfoundation/hardhat-toolbox": "^5.0.0",
+    "dotenv": "^16.4.5",
+    "hardhat": "^2.22.0"
+  }
+}
